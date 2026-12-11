@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ISO Bench: boot .iso files in your browser</title>
+<style>
+:root{
+  --bg:#14171c; --panel:#1c2027; --line:#2c323c; --text:#e6e9ee; --dim:#8a93a2;
+  --accent:#4cc2ff; --ok:#6fd08c; --bad:#ff7b72;
+  font-family:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);min-height:100vh}
+header{padding:20px 24px 8px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+h1{font-size:1.25rem;margin:0;font-weight:600;letter-spacing:.01em}
+header p{margin:0;color:var(--dim);font-size:.9rem}
+main{display:grid;grid-template-columns:320px 1fr;gap:20px;padding:16px 24px 32px;max-width:1400px;margin:auto}
+@media(max-width:860px){main{grid-template-columns:1fr}}
+aside{display:flex;flex-direction:column;gap:14px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px}
+.box h2{font-size:.95rem;margin:0 0 10px;font-weight:600}
+#drop{border:2px dashed var(--line);border-radius:6px;padding:22px 12px;text-align:center;cursor:pointer;color:var(--dim);transition:border-color .15s,color .15s}
+#drop.over,#drop:hover,#drop:focus-visible{border-color:var(--accent);color:var(--text);outline:none}
+#drop b{color:var(--text)}
+label{display:block;font-size:.82rem;color:var(--dim);margin:10px 0 4px}
+input[type=text],select{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:8px;font:inherit;font-size:.9rem}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+button{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:8px 12px;font:inherit;font-size:.88rem;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--accent)}
+button:disabled{opacity:.4;cursor:default}
+button.primary{background:var(--accent);color:#06222f;border-color:var(--accent);font-weight:600}
+#status{font-size:.85rem;color:var(--dim);min-height:1.3em}
+#status.ok{color:var(--ok)} #status.err{color:var(--bad)}
+.stats{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:.82rem;color:var(--dim);font-variant-numeric:tabular-nums}
+.stats span:nth-child(even){color:var(--text);text-align:right}
+#stage{background:#000;border:1px solid var(--line);border-radius:6px;min-height:320px;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}
+#screen{white-space:pre;font:14px monospace;line-height:14px}
+#screen canvas{display:block;max-width:100%;height:auto;margin:auto}
+#idle{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim);text-align:center;padding:24px;pointer-events:none}
+#tp{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:6px;user-select:none;-webkit-user-select:none}
+#tp.off{opacity:.45;pointer-events:none}
+#pad{height:150px;border:1px dashed var(--line);border-radius:6px;background:var(--bg);display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:.85rem;touch-action:none;cursor:crosshair}
+#pad.active{border-color:var(--accent)}
+.pb{display:flex;gap:6px}
+.pb button{flex:1;height:46px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.pb button.down{background:var(--accent);color:#06222f;border-color:var(--accent)}
+.pspeed{display:flex;align-items:center;gap:8px;font-size:.8rem;color:var(--dim)}
+.pspeed input{flex:1}
+#kb{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:6px;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+#kb.off{opacity:.45;pointer-events:none}
+.kr{display:flex;gap:5px}
+.kk{flex:1 1 0;min-width:0;height:42px;padding:0;display:flex;align-items:center;justify-content:center;font-size:.88rem;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.kk.w15{flex-grow:1.5}.kk.w2{flex-grow:2}.kk.w3{flex-grow:3}.kk.w6{flex-grow:6}
+.kk.fn{height:32px;font-size:.75rem;color:var(--dim)}
+.kk.down{background:var(--accent);color:#06222f;border-color:var(--accent)}
+.kk.latched{border-color:var(--accent);color:var(--accent);background:#0f2c3b}
+@media(max-width:520px){.kk{height:38px;font-size:.8rem}.kr{gap:3px}#kb{padding:6px;gap:4px}}
+.hint{font-size:.78rem;color:var(--dim);margin:8px 2px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>ISO Bench</h1>
+  <p>Boot a .iso file in your browser with v86. Nothing is uploaded; the image stays on your machine.</p>
+</header>
+
+<main>
+  <aside>
+    <div class="box">
+      <h2>Disc image</h2>
+      <div id="drop" tabindex="0" role="button" aria-label="Choose an ISO file">
+        <b>Drop an .iso here</b><br>or click to browse
+        <input id="file" type="file" accept=".iso,.img" hidden>
+      </div>
+      <label for="url">Or load from a URL (the server must allow CORS)</label>
+      <input id="url" type="text" placeholder="https://example.com/disc.iso">
+      <div id="picked" class="hint">No image selected.</div>
+    </div>
+
+    <div class="box">
+      <h2>Machine</h2>
+      <label for="mem">Memory</label>
+      <select id="mem">
+        <option value="64">64 MB</option>
+        <option value="128">128 MB</option>
+        <option value="256" selected>256 MB</option>
+        <option value="512">512 MB</option>
+        <option value="1024">1 GB</option>
+      </select>
+      <label for="vmem">Video memory</label>
+      <select id="vmem">
+        <option value="8">8 MB</option>
+        <option value="16" selected>16 MB</option>
+        <option value="32">32 MB</option>
+      </select>
+    </div>
+
+    <div class="box">
+      <h2>Network</h2>
+      <label style="display:flex;gap:8px;align-items:center;margin:0;color:var(--text)"><input id="neten" type="checkbox"> Enable internet access</label>
+      <div id="netopts" hidden>
+        <label for="netmode">Connection</label>
+        <select id="netmode">
+          <option value="relay">WebSocket relay (full networking)</option>
+          <option value="fetch">Browser fetch (web pages only)</option>
+        </select>
+        <div id="relaybox">
+          <label for="relay">Relay URL</label>
+          <input id="relay" type="text" value="wss://relay.widgetry.org/" spellcheck="false">
+        </div>
+        <label for="nic">Network card</label>
+        <select id="nic">
+          <option value="ne2k">NE2000 (most compatible)</option>
+          <option value="virtio">VirtIO (fast, newer Linux)</option>
+        </select>
+      </div>
+      <p id="netinfo" class="hint">Off. The guest sees a network card only when this is on at boot.</p>
+    </div>
+
+    <div class="box">
+      <h2>Data drive</h2>
+      <label for="hdmode">Virtual hard disk</label>
+      <select id="hdmode">
+        <option value="none">None</option>
+        <option value="new">New blank drive</option>
+        <option value="file">Load a disk image (.img)</option>
+      </select>
+      <div id="hdnew" hidden>
+        <label for="hdsize">Size</label>
+        <select id="hdsize">
+          <option value="64">64 MB</option>
+          <option value="256">256 MB</option>
+          <option value="512" selected>512 MB</option>
+          <option value="1024">1 GB</option>
+          <option value="2048">2 GB</option>
+        </select>
+      </div>
+      <div id="hdfile" hidden>
+        <label for="hdpick">Image file</label>
+        <input id="hdpick" type="file" accept=".img,.raw,.bin,.hdd" style="width:100%;font-size:.82rem;color:var(--dim)">
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="hddl" disabled>Download image</button>
+        <button id="hdwipe" disabled>Discard</button>
+      </div>
+      <p id="hdinfo" class="hint">Attached as the first hard disk. Format it from inside the guest (for example fdisk and mkfs, or Disk Management). Changes live in memory, so download the image to keep them.</p>
+    </div>
+
+    <div class="box">
+      <h2>Controls</h2>
+      <div class="row">
+        <button id="start" class="primary" disabled>Boot</button>
+        <button id="pause" disabled>Pause</button>
+        <button id="reset" disabled>Restart</button>
+        <button id="stop" disabled>Power off</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="cad" disabled>Ctrl+Alt+Del</button>
+        <button id="full" disabled>Fullscreen</button>
+        <button id="shot" disabled>Screenshot</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="savest" disabled>Save state</button>
+        <button id="loadst" disabled>Load state</button>
+        <input id="statefile" type="file" hidden>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="qsave" disabled>Quick save</button>
+        <button id="qload" disabled>Quick load</button>
+      </div>
+      <p id="qinfo" class="hint" style="margin-top:8px">Quick slot: empty. It lives in memory only and is cleared on power off or page reload.</p>
+      <p class="hint" style="margin-top:8px">A state file is a snapshot of the whole machine. Load it into a machine booted with the same ISO, memory size and data drive settings.</p>
+      <p id="status" style="margin:12px 0 0">Waiting for an image.</p>
+    </div>
+
+    <div class="box">
+      <h2>Status</h2>
+      <div class="stats">
+        <span>Image size</span><span id="s-size">-</span>
+        <span>Speed</span><span id="s-ips">-</span>
+        <span>Running</span><span id="s-run">no</span>
+      </div>
+    </div>
+  </aside>
+
+  <section>
+    <div id="stage">
+      <div id="screen"><div></div><canvas></canvas></div>
+      <div id="idle">Pick an ISO and press Boot.<br>Small Linux live images (Tiny Core, Alpine, Damn Small Linux) and 32-bit OSes work best.</div>
+    </div>
+    <div id="tp" class="off" aria-label="Trackpad">
+      <div id="pad" aria-label="Trackpad area">Trackpad: drag to move, tap to click</div>
+      <div class="pb">
+        <button id="mbl" type="button">Left click</button>
+        <button id="mbr" type="button">Right click</button>
+      </div>
+      <div class="pspeed"><label for="mspeed" style="margin:0">Speed</label><input id="mspeed" type="range" min="0.5" max="4" step="0.1" value="1.5"></div>
+    </div>
+    <div id="kb" class="off" aria-label="On-screen keyboard"></div>
+    <p class="hint">Click the screen to capture the keyboard and mouse. Press Esc to release the mouse. v86 emulates a 32-bit x86 PC, so 64-bit-only ISOs will not boot.</p>
+  </section>
+</main>
+
+<!-- v86 runtime: change these paths if you self-host the files. -->
+<script src="https://cdn.jsdelivr.net/npm/v86@latest/build/libv86.js"></script>
+<script>
+const CONFIG = {
+  wasm: "https://cdn.jsdelivr.net/npm/v86@latest/build/v86.wasm",
+  bios: "https://cdn.jsdelivr.net/gh/copy/v86@master/bios/seabios.bin",
+  vgaBios: "https://cdn.jsdelivr.net/gh/copy/v86@master/bios/vgabios.bin"
+};
+
+const $ = id => document.getElementById(id);
+let emu = null, source = null, paused = false, statTimer = null;
+
+const fmt = n => n > 1e9 ? (n/1e9).toFixed(2)+" GB" : n > 1e6 ? (n/1e6).toFixed(1)+" MB" : (n/1e3).toFixed(0)+" KB";
+function status(msg, cls=""){ const s=$("status"); s.textContent=msg; s.className=cls; }
+
+function setPicked(src){
+  source = src;
+  $("picked").textContent = src.name + (src.file ? " (" + fmt(src.file.size) + ")" : "");
+  $("s-size").textContent = src.file ? fmt(src.file.size) : "remote";
+  $("start").disabled = false;
+  status("Ready to boot.");
+}
+
+// File picking and drag-and-drop
+const drop = $("drop"), fileInput = $("file");
+drop.onclick = () => fileInput.click();
+drop.onkeydown = e => { if (e.key==="Enter"||e.key===" ") { e.preventDefault(); fileInput.click(); } };
+fileInput.onchange = () => { if (fileInput.files[0]) { $("url").value=""; setPicked({name:fileInput.files[0].name, file:fileInput.files[0]}); } };
+["dragenter","dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave","drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => {
+  const f = e.dataTransfer.files[0];
+  if (f) { $("url").value=""; setPicked({name:f.name, file:f}); }
+});
+$("url").oninput = () => {
+  const u = $("url").value.trim();
+  if (/^https?:\/\//i.test(u)) setPicked({name:u.split("/").pop() || u, url:u});
+};
+
+function setRunning(on){
+  ["pause","reset","stop","cad","full","shot","savest","loadst"].forEach(id => $(id).disabled = !on);
+  $("start").disabled = on || !source;
+  $("idle").style.display = on ? "none" : "flex";
+  $("s-run").textContent = on ? "yes" : "no";
+  $("kb").classList.toggle("off", !on);
+  $("tp").classList.toggle("off", !on);
+  updateNetUI();
+  updateHdUI();
+  updateQuickUI();
+}
+
+async function boot(){
+  if (!window.V86 && !window.V86Starter) { status("Could not load the v86 library. Check your connection.", "err"); return; }
+  if (!source) return;
+  $("start").disabled = true;
+  status("Loading image...");
+  try {
+    const cdrom = source.file
+      ? { buffer: source.file, async: true } // read lazily in chunks; huge ISOs can't fit in one ArrayBuffer
+      : { url: source.url, async: true };
+    const V = window.V86 || window.V86Starter;
+    const hd = prepareDrive();
+    const net = netConfig();
+    emu = new V({
+      // Both forms are passed: newer v86 reads net_device, older builds read network_relay_url.
+      ...(net ? { network_relay_url: net.url, net_device: { type: net.type, relay_url: net.url } } : {}),
+      ...(hd ? { hda: { buffer: hd } } : {}),
+      wasm_path: CONFIG.wasm,
+      memory_size: +$("mem").value * 1024 * 1024,
+      vga_memory_size: +$("vmem").value * 1024 * 1024,
+      screen_container: $("screen"),
+      bios: { url: CONFIG.bios },
+      vga_bios: { url: CONFIG.vgaBios },
+      cdrom,
+      boot_order: 0x123,
+      autostart: true
+    });
+    emu.add_listener("emulator-ready", () => status("Booting from " + source.name + "...", "ok"));
+    emu.add_listener("download-error", e => status("Download failed: " + (e && e.file_name || "unknown file"), "err"));
+    setRunning(true);
+    paused = false; $("pause").textContent = "Pause";
+    let last = 0;
+    statTimer = setInterval(() => {
+      if (!emu) return;
+      const ips = emu.get_statistics ? emu.get_statistics().instructions_per_second : null;
+      $("s-ips").textContent = ips ? (ips/1e6).toFixed(0)+" MIPS" : "-";
+    }, 1000);
+  } catch (err) {
+    console.error(err);
+    status("Boot failed: " + err.message, "err");
+    $("start").disabled = false;
+  }
+}
+
+async function shutdown(){
+  clearInterval(statTimer);
+  clearLatched();
+  releaseMouse();
+  quickState = null;
+  if (emu) { try { await emu.destroy(); } catch(e){} emu = null; }
+  const scr = $("screen");
+  scr.innerHTML = "<div></div><canvas></canvas>";
+  setRunning(false);
+  $("s-ips").textContent = "-";
+  status("Powered off.");
+}
+
+// ---- Networking ----
+function updateNetUI(){
+  const on = $("neten").checked, running = !!emu, fetchMode = $("netmode").value === "fetch";
+  $("netopts").hidden = !on;
+  $("relaybox").hidden = fetchMode;
+  ["neten","netmode","relay","nic"].forEach(id => $(id).disabled = running);
+  $("netinfo").textContent = !on
+    ? "Off. The guest sees a network card only when this is on at boot."
+    : fetchMode
+      ? "On. HTTP and HTTPS requests go through your browser, so sites that block cross-origin requests will fail. Needs a v86 build with fetch networking."
+      : "On. The guest gets a virtual network card; use DHCP in the guest. All its traffic passes through the relay server you set above, so only use a relay you trust.";
+}
+function netConfig(){
+  if (!$("neten").checked) return null;
+  let url = $("netmode").value === "fetch" ? "fetch" : $("relay").value.trim();
+  if (url !== "fetch" && !/^wss?:\/\//i.test(url)) throw new Error("The relay URL must start with ws:// or wss://");
+  return { url, type: $("nic").value };
+}
+["neten","netmode","relay","nic"].forEach(id => $(id).addEventListener("input", updateNetUI));
+updateNetUI();
+
+// ---- Save / load machine state ----
+// Handles both v86 API styles: a returned Promise (newer) or a callback (older).
+function saveStateBuffer(){
+  return new Promise((resolve, reject) => {
+    const r = emu.save_state((err, s) => err ? reject(err) : resolve(s));
+    if (r && typeof r.then === "function") r.then(resolve, reject);
+  });
+}
+
+$("savest").onclick = async () => {
+  if (!emu) return;
+  status("Saving state...");
+  try {
+    const state = await saveStateBuffer();
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([state], { type: "application/octet-stream" }));
+    a.download = "vm-state-" + stamp + ".v86state";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    status("State saved (" + fmt(state.byteLength) + ").", "ok");
+  } catch (e) {
+    console.error(e);
+    status("Could not save state: " + (e && e.message || e), "err");
+  }
+};
+
+// Quick slot: one snapshot kept in memory for instant save/load.
+let quickState = null;
+function updateQuickUI(){
+  $("qsave").disabled = !emu;
+  $("qload").disabled = !emu || !quickState;
+  $("qinfo").textContent = quickState
+    ? "Quick slot: " + fmt(quickState.byteLength) + " saved at " + quickState.time + ". It lives in memory only and is cleared on power off or page reload."
+    : "Quick slot: empty. It lives in memory only and is cleared on power off or page reload.";
+}
+$("qsave").onclick = async () => {
+  if (!emu) return;
+  status("Saving to quick slot...");
+  try {
+    const s = await saveStateBuffer();
+    quickState = s; quickState.time = new Date().toLocaleTimeString();
+    status("Quick saved (" + fmt(s.byteLength) + ").", "ok");
+  } catch (e) {
+    console.error(e);
+    status("Could not quick save: " + (e && e.message || e), "err");
+  }
+  updateQuickUI();
+};
+$("qload").onclick = async () => {
+  if (!emu || !quickState) return;
+  status("Restoring quick slot...");
+  try {
+    await emu.restore_state(quickState);
+    if (paused) { paused = false; $("pause").textContent = "Pause"; }
+    emu.run();
+    status("Quick slot restored.", "ok");
+  } catch (e) {
+    console.error(e);
+    status("Could not restore the quick slot.", "err");
+  }
+};
+
+$("loadst").onclick = () => $("statefile").click();
+$("statefile").onchange = async () => {
+  const f = $("statefile").files[0];
+  $("statefile").value = "";
+  if (!f || !emu) return;
+  status("Loading state...");
+  try {
+    await emu.restore_state(await f.arrayBuffer());
+    if (paused) { paused = false; $("pause").textContent = "Pause"; }
+    emu.run();
+    status("State restored from " + f.name + ".", "ok");
+  } catch (e) {
+    console.error(e);
+    status("Could not load state. It must match this machine's ISO, memory and drive settings.", "err");
+  }
+};
+
+// ---- Virtual data drive ----
+// v86 reads and writes this ArrayBuffer directly, so it holds the live disk contents.
+let hdBuffer = null, hdTag = "";
+
+function updateHdUI(){
+  const mode = $("hdmode").value, running = !!emu;
+  $("hdnew").hidden = mode !== "new";
+  $("hdfile").hidden = mode !== "file";
+  ["hdmode","hdsize","hdpick"].forEach(id => $(id).disabled = running);
+  $("hddl").disabled = !hdBuffer;
+  $("hdwipe").disabled = !hdBuffer || running;
+  $("hdinfo").textContent = hdBuffer
+    ? "Drive ready: " + fmt(hdBuffer.byteLength) + (running ? ". Attached to the running machine." : ". It will be attached on the next boot.")
+    : "Attached as the first hard disk. Format it from inside the guest (for example fdisk and mkfs, or Disk Management). Changes live in memory, so download the image to keep them.";
+}
+
+function prepareDrive(){
+  const mode = $("hdmode").value;
+  if (mode === "none") return null;
+  if (mode === "new") {
+    const bytes = +$("hdsize").value * 1024 * 1024, tag = "new:" + bytes;
+    if (!hdBuffer || hdTag !== tag) {
+      try { hdBuffer = new ArrayBuffer(bytes); }
+      catch (e) { throw new Error("Not enough memory for a " + fmt(bytes) + " drive. Try a smaller size."); }
+      hdTag = tag;
+    }
+  } else if (!hdBuffer || !hdTag.startsWith("file:")) {
+    throw new Error("Choose a disk image file first.");
+  }
+  updateHdUI();
+  return hdBuffer;
+}
+
+$("hdmode").onchange = updateHdUI;
+$("hdpick").onchange = async () => {
+  const f = $("hdpick").files[0];
+  if (!f) return;
+  try { hdBuffer = await f.arrayBuffer(); hdTag = "file:" + f.name; status("Loaded disk image " + f.name + "."); }
+  catch (e) { status("Could not read that disk image: " + e.message, "err"); }
+  updateHdUI();
+};
+$("hddl").onclick = () => {
+  if (!hdBuffer) return;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([hdBuffer], { type: "application/octet-stream" }));
+  a.download = hdTag.startsWith("file:") ? hdTag.slice(5) : "data-drive.img";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+$("hdwipe").onclick = () => {
+  if (!hdBuffer || emu) return;
+  if (confirm("Discard the virtual drive and everything on it?")) { hdBuffer = null; hdTag = ""; updateHdUI(); status("Drive discarded."); }
+};
+updateHdUI();
+
+// ---- Trackpad and mouse buttons ----
+const mouseBtn = [false, false, false]; // left, middle, right
+const sendClick = () => emu && emu.bus.send("mouse-click", mouseBtn.slice());
+const sendMove = (dx, dy) => emu && emu.bus.send("mouse-delta", [dx, -dy]); // v86 expects y up
+function releaseMouse(){
+  mouseBtn.fill(false);
+  $("mbl").classList.remove("down"); $("mbr").classList.remove("down");
+  sendClick();
+}
+
+const pad = $("pad");
+let padId = null, lastX = 0, lastY = 0, padMoved = 0, padT = 0, rx = 0, ry = 0;
+pad.addEventListener("pointerdown", e => {
+  if (!emu || padId !== null) return;
+  e.preventDefault();
+  padId = e.pointerId; pad.setPointerCapture(padId); pad.classList.add("active");
+  lastX = e.clientX; lastY = e.clientY; padMoved = 0; padT = performance.now(); rx = ry = 0;
+});
+pad.addEventListener("pointermove", e => {
+  if (e.pointerId !== padId) return;
+  const s = +$("mspeed").value;
+  const dx = (e.clientX - lastX) * s + rx, dy = (e.clientY - lastY) * s + ry;
+  padMoved += Math.abs(e.clientX - lastX) + Math.abs(e.clientY - lastY);
+  lastX = e.clientX; lastY = e.clientY;
+  const ix = Math.trunc(dx), iy = Math.trunc(dy);
+  rx = dx - ix; ry = dy - iy; // carry sub-pixel remainder
+  if (ix || iy) sendMove(ix, iy);
+});
+const padEnd = e => {
+  if (e.pointerId !== padId) return;
+  padId = null; pad.classList.remove("active");
+  // A short tap with little movement counts as a left click.
+  if (e.type === "pointerup" && padMoved < 8 && performance.now() - padT < 250 && emu) {
+    mouseBtn[0] = true; sendClick();
+    setTimeout(() => { mouseBtn[0] = false; sendClick(); }, 40);
+  }
+};
+["pointerup","pointercancel"].forEach(t => pad.addEventListener(t, padEnd));
+pad.addEventListener("contextmenu", e => e.preventDefault());
+
+[["mbl", 0], ["mbr", 2]].forEach(([id, idx]) => {
+  const b = $(id);
+  b.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    if (!emu) return;
+    b.setPointerCapture(e.pointerId);
+    mouseBtn[idx] = true; b.classList.add("down"); sendClick();
+  });
+  const up = () => { if (!mouseBtn[idx]) return; mouseBtn[idx] = false; b.classList.remove("down"); sendClick(); };
+  ["pointerup","pointercancel"].forEach(t => b.addEventListener(t, up));
+  b.addEventListener("contextmenu", e => e.preventDefault());
+});
+
+// ---- On-screen keyboard (PC scancode set 1) ----
+// key: [label, shiftedLabel, scancode, extra class]; scancode > 0xFF means extended (E0 prefix)
+const E = 0xE000;
+const KB_ROWS = [
+  [["F1","","3B"],["F2","","3C"],["F3","","3D"],["F4","","3E"],["F5","","3F"],["F6","","40"],["F7","","41"],["F8","","42"],["F9","","43"],["F10","","44"],["F11","","57"],["F12","","58"]].map(k=>[k[0],"",parseInt(k[2],16),"fn"]),
+  [["Esc","",0x01],["1","!",0x02],["2","@",0x03],["3","#",0x04],["4","$",0x05],["5","%",0x06],["6","^",0x07],["7","&",0x08],["8","*",0x09],["9","(",0x0A],["0",")",0x0B],["-","_",0x0C],["=","+",0x0D],["⌫","",0x0E,"w15"]],
+  [["Tab","",0x0F,"w15"],["q","Q",0x10],["w","W",0x11],["e","E",0x12],["r","R",0x13],["t","T",0x14],["y","Y",0x15],["u","U",0x16],["i","I",0x17],["o","O",0x18],["p","P",0x19],["[","{",0x1A],["]","}",0x1B],["\\","|",0x2B]],
+  [["Caps","",0x3A,"w15"],["a","A",0x1E],["s","S",0x1F],["d","D",0x20],["f","F",0x21],["g","G",0x22],["h","H",0x23],["j","J",0x24],["k","K",0x25],["l","L",0x26],[";",":",0x27],["'",'"',0x28],["Enter","",0x1C,"w2"]],
+  [["Shift","",0x2A,"w2 mod"],["z","Z",0x2C],["x","X",0x2D],["c","C",0x2E],["v","V",0x2F],["b","B",0x30],["n","N",0x31],["m","M",0x32],[",","<",0x33],[".",">",0x34],["/","?",0x35],["↑","",E|0x48],["Del","",E|0x53]],
+  [["Ctrl","",0x1D,"w15 mod"],["Alt","",0x38,"w15 mod"],["`","~",0x29],["Space","",0x39,"w6"],["←","",E|0x4B],["↓","",E|0x50],["→","",E|0x4D]]
+];
+const kbEl = $("kb"), latched = new Set(), keyEls = {};
+const scan = (code, up) => {
+  const b = (code & 0xFF) | (up ? 0x80 : 0);
+  return code > 0xFF ? [0xE0, b] : [b];
+};
+const send = (code, up) => emu && emu.keyboard_send_scancodes(scan(code, up));
+const MODS = { Shift: 0x2A, Ctrl: 0x1D, Alt: 0x38 };
+
+function refreshShiftLabels(){
+  const sh = latched.has("Shift");
+  kbEl.querySelectorAll(".kk").forEach(el => { if (el.dataset.alt) el.textContent = sh ? el.dataset.alt : el.dataset.main; });
+}
+function clearLatched(){
+  latched.forEach(m => { send(MODS[m], true); keyEls[m].classList.remove("latched"); });
+  latched.clear(); refreshShiftLabels();
+}
+
+KB_ROWS.forEach(row => {
+  const r = document.createElement("div"); r.className = "kr";
+  row.forEach(([main, alt, code, cls = ""]) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "kk " + cls; b.textContent = main;
+    if (alt) { b.dataset.main = main; b.dataset.alt = alt; }
+    b.setAttribute("aria-label", main);
+    const isMod = cls.includes("mod");
+    if (isMod) keyEls[main] = b;
+    let held = false;
+    const down = e => {
+      e.preventDefault();
+      if (!emu || held) return;
+      if (isMod) {
+        // Tap to latch the modifier for the next key; tap again to release it.
+        if (latched.has(main)) { latched.delete(main); send(code, true); b.classList.remove("latched"); }
+        else { latched.add(main); send(code, false); b.classList.add("latched"); }
+        refreshShiftLabels();
+        return;
+      }
+      held = true; b.classList.add("down"); send(code, false);
+    };
+    const up = e => {
+      if (!held) return;
+      held = false; b.classList.remove("down"); send(code, true);
+      clearLatched();
+    };
+    b.addEventListener("pointerdown", down);
+    ["pointerup","pointercancel","pointerleave"].forEach(t => b.addEventListener(t, up));
+    b.addEventListener("contextmenu", e => e.preventDefault());
+    r.appendChild(b);
+  });
+  kbEl.appendChild(r);
+});
+
+$("start").onclick = boot;
+$("stop").onclick = shutdown;
+$("reset").onclick = () => { emu && emu.restart(); status("Restarted."); };
+$("pause").onclick = () => {
+  if (!emu) return;
+  if (paused) { emu.run(); $("pause").textContent = "Pause"; status("Running.", "ok"); }
+  else { emu.stop(); $("pause").textContent = "Resume"; status("Paused."); }
+  paused = !paused;
+};
+$("cad").onclick = () => emu && emu.keyboard_send_scancodes([0x1D,0x38,0x53,0xD3,0xB8,0x9D]);
+$("full").onclick = () => { const s=$("stage"); (s.requestFullscreen||s.webkitRequestFullscreen).call(s); };
+$("shot").onclick = () => {
+  const c = $("screen").querySelector("canvas");
+  if (!c || !c.width) { status("Nothing to capture yet. Use this in graphics mode.", "err"); return; }
+  const a = document.createElement("a");
+  a.href = c.toDataURL("image/png"); a.download = "screenshot.png"; a.click();
+};
+</script>
+</body>
+</html>
