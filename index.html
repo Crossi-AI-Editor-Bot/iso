@@ -72,7 +72,7 @@ button.primary{background:var(--accent);color:#06222f;border-color:var(--accent)
       <h2>Disc image</h2>
       <div id="drop" tabindex="0" role="button" aria-label="Choose an ISO file">
         <b>Drop an .iso here</b><br>or click to browse
-        <input id="file" type="file" accept=".iso,.img" hidden>
+        <input id="file" type="file" hidden>
       </div>
       <label for="url">Or load from a URL (the server must allow CORS)</label>
       <input id="url" type="text" placeholder="https://example.com/disc.iso">
@@ -139,7 +139,7 @@ button.primary{background:var(--accent);color:#06222f;border-color:var(--accent)
       </div>
       <div id="hdfile" hidden>
         <label for="hdpick">Image file</label>
-        <input id="hdpick" type="file" accept=".img,.raw,.bin,.hdd" style="width:100%;font-size:.82rem;color:var(--dim)">
+        <input id="hdpick" type="file" style="width:100%;font-size:.82rem;color:var(--dim)">
       </div>
       <div class="row" style="margin-top:10px">
         <button id="hddl" disabled>Download image</button>
