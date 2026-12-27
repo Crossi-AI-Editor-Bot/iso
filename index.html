@@ -71,11 +71,18 @@ button.primary{background:var(--accent);color:#06222f;border-color:var(--accent)
     <div class="box">
       <h2>Disc image</h2>
       <div id="drop" tabindex="0" role="button" aria-label="Choose an ISO file">
-        <b>Drop an .iso here</b><br>or click to browse
+        <b>Drop an .iso or .img here</b><br>or click to browse
         <input id="file" type="file" hidden>
       </div>
       <label for="url">Or load from a URL (the server must allow CORS)</label>
       <input id="url" type="text" placeholder="https://example.com/disc.iso">
+      <label for="mediatype">Attach as</label>
+      <select id="mediatype">
+        <option value="auto">Auto-detect</option>
+        <option value="cdrom">CD-ROM (ISO)</option>
+        <option value="hda">Hard disk (disk image)</option>
+        <option value="fda">Floppy disk</option>
+      </select>
       <div id="picked" class="hint">No image selected.</div>
     </div>
 
@@ -218,9 +225,26 @@ let emu = null, source = null, paused = false, statTimer = null;
 const fmt = n => n > 1e9 ? (n/1e9).toFixed(2)+" GB" : n > 1e6 ? (n/1e6).toFixed(1)+" MB" : (n/1e3).toFixed(0)+" KB";
 function status(msg, cls=""){ const s=$("status"); s.textContent=msg; s.className=cls; }
 
+const FLOPPY_SIZES = [163840,184320,327680,368640,737280,1228800,1474560,2949120];
+function mediaKind(src){
+  const m = $("mediatype").value;
+  if (m !== "auto") return m;
+  const name = src.name.toLowerCase(), size = src.file ? src.file.size : 0;
+  if (/\.iso$/.test(name)) return "cdrom";
+  if (size && FLOPPY_SIZES.includes(size)) return "fda";
+  if (/\.(img|raw|hdd|bin|vhd)$/.test(name)) return "hda";
+  return "cdrom";
+}
+const KIND_LABEL = { cdrom: "CD-ROM", hda: "hard disk", fda: "floppy" };
+function describePicked(){
+  if (!source) return;
+  $("picked").textContent = source.name + (source.file ? " (" + fmt(source.file.size) + ")" : "") + ", attached as " + KIND_LABEL[mediaKind(source)];
+}
+$("mediatype").onchange = describePicked;
+
 function setPicked(src){
   source = src;
-  $("picked").textContent = src.name + (src.file ? " (" + fmt(src.file.size) + ")" : "");
+  describePicked();
   $("s-size").textContent = src.file ? fmt(src.file.size) : "remote";
   $("start").disabled = false;
   status("Ready to boot.");
@@ -260,23 +284,27 @@ async function boot(){
   $("start").disabled = true;
   status("Loading image...");
   try {
-    const cdrom = source.file
-      ? { buffer: source.file, async: true } // read lazily in chunks; huge ISOs can't fit in one ArrayBuffer
-      : { url: source.url, async: true };
+    const kind = mediaKind(source);
+    // Local files are read lazily in chunks; huge images can't fit in one ArrayBuffer.
+    // Floppies are tiny, so they are loaded whole.
+    const media = source.file
+      ? (kind === "fda" ? { buffer: await source.file.arrayBuffer() } : { buffer: source.file, async: true })
+      : { url: source.url, async: kind !== "fda" };
     const V = window.V86 || window.V86Starter;
     const hd = prepareDrive();
     const net = netConfig();
     emu = new V({
       // Both forms are passed: newer v86 reads net_device, older builds read network_relay_url.
       ...(net ? { network_relay_url: net.url, net_device: { type: net.type, relay_url: net.url } } : {}),
-      ...(hd ? { hda: { buffer: hd } } : {}),
+      // If the OS image is itself a hard disk, the data drive moves to the second disk slot.
+      ...(hd ? { [kind === "hda" ? "hdb" : "hda"]: { buffer: hd } } : {}),
       wasm_path: CONFIG.wasm,
       memory_size: +$("mem").value * 1024 * 1024,
       vga_memory_size: +$("vmem").value * 1024 * 1024,
       screen_container: $("screen"),
       bios: { url: CONFIG.bios },
       vga_bios: { url: CONFIG.vgaBios },
-      cdrom,
+      [kind]: media,
       boot_order: 0x123,
       autostart: true
     });
