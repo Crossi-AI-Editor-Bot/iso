@@ -127,6 +127,21 @@ button.primary{background:var(--accent);color:#06222f;border-color:var(--accent)
     </div>
 
     <div class="box">
+      <h2>Network debug</h2>
+      <div class="stats">
+        <span>Sent (guest to host)</span><span id="dbg-tx">0 frames / 0 B</span>
+        <span>Received (host to guest)</span><span id="dbg-rx">0 frames / 0 B</span>
+        <span>Last sent</span><span id="dbg-txt">-</span>
+        <span>Last received</span><span id="dbg-rxt">-</span>
+      </div>
+      <pre id="dbg-log" style="margin:10px 0 6px;max-height:200px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:6px;font:11px/1.35 monospace;color:var(--dim);white-space:pre-wrap;word-break:break-all">No frames yet.</pre>
+      <div class="row">
+        <button id="dbg-clear" type="button">Clear log</button>
+        <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--text)"><input id="dbg-verbose" type="checkbox"> Log every frame</label>
+      </div>
+    </div>
+
+    <div class="box">
       <h2>Data drive</h2>
       <label for="hdmode">Virtual hard disk</label>
       <select id="hdmode">
@@ -309,6 +324,9 @@ async function boot(){
       autostart: true
     });
     emu.add_listener("emulator-ready", () => status("Booting from " + source.name + "...", "ok"));
+    resetNetDebug();
+    emu.add_listener("net0-send", f => logFrame("TX", f));
+    emu.add_listener("net0-receive", f => logFrame("RX", f));
     emu.add_listener("download-error", e => status("Download failed: " + (e && e.file_name || "unknown file"), "err"));
     setRunning(true);
     paused = false; $("pause").textContent = "Pause";
@@ -358,6 +376,53 @@ function netConfig(){
 }
 ["neten","netmode","relay","nic"].forEach(id => $(id).addEventListener("input", updateNetUI));
 updateNetUI();
+
+// ---- Network debug: counts and hex previews of frames ----
+const dbg = { tx: 0, rx: 0, txB: 0, rxB: 0, lastTx: "-", lastRx: "-", lines: [] };
+function hexPreview(frame){
+  const b = frame instanceof Uint8Array ? frame : new Uint8Array(frame.buffer || frame);
+  const n = Math.min(b.length, 64);
+  let hex = "";
+  for (let i = 0; i < n; i++) hex += b[i].toString(16).padStart(2, "0") + (i % 16 === 15 ? "\n" : " ");
+  return { len: b.length, text: hex.trimEnd() + (b.length > n ? " ..." : "") + "\n", summary: summarize(b) };
+}
+// Decodes the Ethernet header so you can see the EtherType and MACs at a glance.
+function summarize(b){
+  if (b.length < 14) return "runt frame (" + b.length + " B)";
+  const mac = o => [...b.slice(o, o + 6)].map(x => x.toString(16).padStart(2, "0")).join(":");
+  const t = (b[12] << 8) | b[13];
+  const type = { 0x0800: "IPv4", 0x0806: "ARP", 0x86dd: "IPv6" }[t] || "0x" + t.toString(16);
+  return type + "  " + mac(6) + " -> " + mac(0) + "  " + b.length + " B";
+}
+function logFrame(dir, frame){
+  const h = hexPreview(frame), t = new Date().toLocaleTimeString();
+  const entry = "[" + t + "] " + dir + " " + h.summary + "\n" + h.text;
+  const verbose = $("dbg-verbose").checked;
+  if (dir === "TX") { dbg.tx++; dbg.txB += h.len; dbg.lastTx = h.summary; }
+  else { dbg.rx++; dbg.rxB += h.len; dbg.lastRx = h.summary; }
+  $("dbg-tx").textContent = dbg.tx + " frames / " + dbg.txB + " B";
+  $("dbg-rx").textContent = dbg.rx + " frames / " + dbg.rxB + " B";
+  $("dbg-txt").textContent = dbg.lastTx;
+  $("dbg-rxt").textContent = dbg.lastRx;
+  // Without "Log every frame", only the first 20 of each direction are logged.
+  const count = dir === "TX" ? dbg.tx : dbg.rx;
+  if (verbose || count <= 20) {
+    dbg.lines.push(entry);
+    if (dbg.lines.length > 400) dbg.lines.splice(0, dbg.lines.length - 400);
+    const pre = $("dbg-log");
+    pre.textContent = dbg.lines.join("\n");
+    pre.scrollTop = pre.scrollHeight;
+  }
+}
+function resetNetDebug(){
+  Object.assign(dbg, { tx: 0, rx: 0, txB: 0, rxB: 0, lastTx: "-", lastRx: "-", lines: [] });
+  $("dbg-tx").textContent = "0 frames / 0 B";
+  $("dbg-rx").textContent = "0 frames / 0 B";
+  $("dbg-txt").textContent = "-";
+  $("dbg-rxt").textContent = "-";
+  $("dbg-log").textContent = "No frames yet.";
+}
+$("dbg-clear").onclick = resetNetDebug;
 
 // ---- Save / load machine state ----
 // Handles both v86 API styles: a returned Promise (newer) or a callback (older).
